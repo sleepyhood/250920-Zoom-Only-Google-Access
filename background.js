@@ -115,8 +115,8 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 function norm(s){ return (s||"").toLowerCase().trim(); }
 function getPolicy(){
   return new Promise(r => chrome.storage.local.get({
-    listEmails: [],                 // 목록(화이트/블랙 공용)
-    policyMode: "emailBlocklist",   // emailAllowlist | emailBlocklist | alwaysAllow | alwaysBlock
+    listEmails: [],                   // 화이트/블랙 공용
+    policyMode: "emailBlocklist",     // emailAllowlist | emailBlocklist | alwaysAllow | alwaysBlock
     manualEmail: ""
   }, r));
 }
@@ -124,9 +124,9 @@ async function shouldBlockForEmail(email, policy){
   const { policyMode, listEmails } = policy;
   if (policyMode === "alwaysAllow") return false;
   if (policyMode === "alwaysBlock") return true;
-  if (!email) return true; // 감지 실패시 안전 차단
-  const inList = listEmails.map(norm).includes(norm(email));
-  return (policyMode === "emailAllowlist") ? !inList : inList; // allow: 목록 아니면 차단 / block: 목록이면 차단
+  if (!email) return (policyMode === "emailAllowlist"); // 감지 실패: 화이트=차단 / 블랙=허용
+  const inList = (listEmails||[]).map(norm).includes(norm(email));
+  return (policyMode === "emailAllowlist") ? !inList : inList;
 }
 function norm(s){ return (s||"").toLowerCase().trim(); }
 async function shouldBlockForEmail(email, policy){
@@ -146,28 +146,54 @@ async function handleReportedEmail(tabId, email){
   }
 }
 
+// 콘텐츠 스크립트가 이메일을 보고하면 즉시 판정
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  if (msg && msg.type === 'reportEmail' && sender.tab?.id) {
-    handleReportedEmail(sender.tab.id, msg.email).finally(() => { try { sendResponse(); } catch {} });
-    return true;
-  }
-  if (msg && msg.type === 'applyPolicy') {
-    // 수동 이메일로 강제 평가
+  if (msg?.type === "reportEmail" && sender.tab?.id) {
     (async () => {
       const policy = await getPolicy();
-      const tabs = await chrome.tabs.query({ url: ["https://mail.google.com/*","https://drive.google.com/*"] });
-      for (const t of tabs) {
-        const block = await shouldBlockForEmail(policy.manualEmail, policy);
-        if (block) try { chrome.tabs.update(t.id, { url: chrome.runtime.getURL("blocked.html") }); } catch {}
+      const block = await shouldBlockForEmail(msg.email || policy.manualEmail, policy);
+      if (block) {
+        // 스텔스 차단 지시
+        try { await chrome.tabs.sendMessage(sender.tab.id, { type: "stealthBlock" }); } catch(e) {
+          try {
+            await chrome.scripting.executeScript({ target: { tabId: sender.tab.id }, files: ["stealth.js"] });
+            await chrome.tabs.sendMessage(sender.tab.id, { type: "stealthBlock" });
+          } catch { /* 최후수단: 원래 로직 유지하려면 blocked.html로 보낼 수 있음 */ }
+        }
       }
-    })().finally(() => { try { sendResponse(); } catch {} });
+    })().finally(() => { try { sendResponse(); } catch{} });
     return true;
   }
-  try { sendResponse(); } catch {}
+  if (msg?.type === "applyPolicy") { try { sendResponse(); } catch{}; return false; }
+  try { sendResponse(); } catch{}
   return false;
 });
 
+chrome.webNavigation.onCommitted.addListener((d) => {
+  if (d.frameId !== 0) return;            // ① 메인 프레임만
+  try {
+    const h = new URL(d.url).hostname;
+    const hit =
+      h === "mail.google.com" ||
+      h === "drive.google.com" ||
+      h === "docs.google.com" ||
+      h === "calendar.google.com" ||
+      h === "contacts.google.com" ||
+      h === "keep.google.com" ||
+      h === "photos.google.com" ||
+      h === "photos.app.goo.gl" ||
+      h === "myaccount.google.com" ||
+      h === "myactivity.google.com" ||
+      h === "takeout.google.com" ||
+      h === "youtube.com" || h.endsWith(".youtube.com");
+
+    if (hit) {
+      // ② Promise/콜백 양쪽 안전 처리
+      try { chrome.tabs.sendMessage(d.tabId, { type: "stealthWarmup" }, () => void chrome.runtime.lastError); }
+      catch (_) {}
+    }
+  } catch {}
+});
 
 
-setInterval(applyPolicy, CHECK_INTERVAL_MS);
 

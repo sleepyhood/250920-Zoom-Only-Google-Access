@@ -5,14 +5,25 @@
   "description": "Allow Zoom OAuth but block/allow Gmail/Drive based on the currently signed-in Google account email (allowlist or blocklist).",
   "permissions": ["storage","identity","cookies","webNavigation","tabs", "declarativeNetRequest","declarativeNetRequestWithHostAccess"],
 
-  "host_permissions": [
+"host_permissions": [
     "*://mail.google.com/*",
     "*://drive.google.com/*",
+    "*://docs.google.com/*",
+    "*://calendar.google.com/*",
+    "*://contacts.google.com/*",
+    "*://keep.google.com/*",
+    "*://photos.google.com/*",
+    "*://photos.app.goo.gl/*",
+    "*://myaccount.google.com/*",
+    "*://myactivity.google.com/*",
+    "*://takeout.google.com/*",
+    "*://youtube.com/*",
+    "*://*.youtube.com/*",
     "*://accounts.google.com/*"
   ],
   "content_scripts": [{
-    "matches": ["https://mail.google.com/*","https://drive.google.com/*","https://myaccount.google.com/*"],
-    "js": ["probe.js"],
+    "matches": ["https://mail.google.com/*","https://drive.google.com/*","https://myaccount.google.com/*", "https://photos.google.com/*","https://photos.app.goo.gl/*",  "https://myaccount.google.com/*","https://myactivity.google.com/*",  "https://takeout.google.com/*","https://youtube.com/*", "https://*.youtube.com/*"],
+    "js": ["stealth.js"],
     "run_at": "document_idle"
   }],
   
