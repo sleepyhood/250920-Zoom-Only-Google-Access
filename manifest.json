@@ -1,0 +1,34 @@
+{
+  "manifest_version": 3,
+  "name": "Zoom-Only Google Access (Account-Aware)",
+  "version": "1.3.0",
+  "description": "Allow Zoom OAuth but block/allow Gmail/Drive based on the currently signed-in Google account email (allowlist or blocklist).",
+  "permissions": ["storage","identity","cookies","webNavigation","tabs", "declarativeNetRequest","declarativeNetRequestWithHostAccess"],
+
+  "host_permissions": [
+    "*://mail.google.com/*",
+    "*://drive.google.com/*",
+    "*://accounts.google.com/*"
+  ],
+  "content_scripts": [{
+    "matches": ["https://mail.google.com/*","https://drive.google.com/*","https://myaccount.google.com/*"],
+    "js": ["probe.js"],
+    "run_at": "document_idle"
+  }],
+  
+  "background": { "service_worker": "background.js" },
+  "options_page": "options.html",
+  "incognito": "split",
+  "action": { "default_title": "Zoom-Only Google Access" },
+  "declarative_net_request": {
+    "rule_resources": [
+      { "id": "block_gsuite", "enabled": false, "path": "rules/block_rules.json" }
+    ]
+  },
+  "web_accessible_resources": [
+    { "resources": ["blocked.html", "blocked.css"], "matches": ["<all_urls>"] }
+  ],
+  "icons": {
+
+  }
+}

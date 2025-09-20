@@ -1,0 +1,173 @@
+const RULESET_ID = "block_gsuite";
+const CHECK_INTERVAL_MS = 5 * 60 * 1000; // 5분 주기 재확인
+
+// ===== Storage helpers =====
+function getPolicy() {
+  return new Promise((resolve) => {
+    chrome.storage.local.get({
+      listEmails: [], // allowlist 또는 blocklist로 재사용
+      policyMode: "emailAllowlist", // emailAllowlist | emailBlocklist | alwaysAllow | alwaysBlock
+      manualEmail: "" // 감지 실패시 사용할 수 있는 수동 이메일
+    }, (res) => resolve(res));
+  });
+}
+
+function updateRulesetEnabled(shouldEnable) {
+  return chrome.declarativeNetRequest.updateEnabledRulesets(
+    shouldEnable
+      ? { enableRulesetIds: [RULESET_ID], disableRulesetIds: [] }
+      : { enableRulesetIds: [], disableRulesetIds: [RULESET_ID] }
+  );
+}
+
+// ===== Google account detection =====
+async function fetchDefaultGoogleEmail() {
+  const urls = [
+    "https://accounts.google.com/ListAccounts?gpsia=1&source=durationsignin",
+    "https://accounts.google.com/ListAccounts?json=standard"
+  ];
+  for (const u of urls) {
+    try {
+      const resp = await fetch(u, { credentials: "include" });
+      if (!resp.ok) continue;
+      let text = await resp.text();
+      if (text.startsWith(")]}'")) text = text.slice(5); // XSSI prefix 제거
+      let data; try { data = JSON.parse(text); } catch (e) { continue; }
+      if (data && Array.isArray(data.accounts)) {
+        const idx = (typeof data.default_account_index === 'number') ? data.default_account_index : 0;
+        return data.accounts[idx]?.email || null;
+      }
+      if (Array.isArray(data) && Array.isArray(data[1]) && Array.isArray(data[1][0])) {
+        return data[1][0][0] || null; // 첫 계정의 이메일
+      }
+    } catch (e) { /* 계속 시도 */ }
+  }
+  try {
+    const info = await new Promise((resolve) => chrome.identity.getProfileUserInfo(resolve));
+    if (info && info.email) return info.email;
+  } catch (e) {}
+  return null;
+}
+
+async function resolveCurrentEmail(policy) {
+  const detected = await fetchDefaultGoogleEmail();
+  return detected || (policy.manualEmail?.trim() || null);
+}
+
+async function applyPolicy() {
+  const policy = await getPolicy();
+  const { policyMode, listEmails } = policy;
+
+  if (policyMode === "alwaysAllow") { await updateRulesetEnabled(false); return; }
+  if (policyMode === "alwaysBlock") { await updateRulesetEnabled(true); return; }
+
+  const email = await resolveCurrentEmail(policy);
+  const norm = (s) => (s||"").toLowerCase().trim();
+
+  if (!email) {
+    // 🔴 여기! 감지 실패 시 기본값
+    const shouldBlockDefault = (policyMode === "emailAllowlist"); // allowlist는 실패=차단, blocklist는 실패=허용
+    await updateRulesetEnabled(shouldBlockDefault);
+    return;
+  }
+
+  const inList = policy.listEmails.map(norm).includes(norm(email));
+  const shouldBlock = (policyMode === "emailAllowlist") ? !inList : inList;
+  await updateRulesetEnabled(shouldBlock);
+}
+
+// ===== Event wiring =====
+chrome.runtime.onInstalled.addListener(() => { applyPolicy(); });
+chrome.runtime.onStartup.addListener(() => { applyPolicy(); });
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && (changes.listEmails || changes.policyMode || changes.manualEmail)) {
+    applyPolicy();
+  }
+});
+
+chrome.cookies.onChanged.addListener((changeInfo) => {
+  const d = changeInfo.cookie?.domain || "";
+  if (d.includes(".google.") || d.includes("accounts.google.com")) {
+    setTimeout(applyPolicy, 1500);
+  }
+});
+
+chrome.webNavigation.onBeforeNavigate.addListener((details) => {
+  try {
+    const url = new URL(details.url);
+    if (["mail.google.com", "drive.google.com"].includes(url.hostname)) {
+      applyPolicy();
+    }
+  } catch {}
+});
+
+chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  if (msg && msg.type === 'applyPolicy') {
+    applyPolicy().finally(() => { try { sendResponse(); } catch (e) {} });
+    return true; // async response
+  }
+  try { sendResponse(); } catch (e) {}
+  return false;
+});
+
+
+function norm(s){ return (s||"").toLowerCase().trim(); }
+function getPolicy(){
+  return new Promise(r => chrome.storage.local.get({
+    listEmails: [],                 // 목록(화이트/블랙 공용)
+    policyMode: "emailBlocklist",   // emailAllowlist | emailBlocklist | alwaysAllow | alwaysBlock
+    manualEmail: ""
+  }, r));
+}
+async function shouldBlockForEmail(email, policy){
+  const { policyMode, listEmails } = policy;
+  if (policyMode === "alwaysAllow") return false;
+  if (policyMode === "alwaysBlock") return true;
+  if (!email) return true; // 감지 실패시 안전 차단
+  const inList = listEmails.map(norm).includes(norm(email));
+  return (policyMode === "emailAllowlist") ? !inList : inList; // allow: 목록 아니면 차단 / block: 목록이면 차단
+}
+function norm(s){ return (s||"").toLowerCase().trim(); }
+async function shouldBlockForEmail(email, policy){
+  const { policyMode, listEmails } = policy;
+  if (policyMode === "alwaysAllow") return false;
+  if (policyMode === "alwaysBlock") return true;
+  if (!email) return (policyMode === "emailAllowlist"); // 실패=allowlist는 차단, blocklist는 허용
+  const inList = (listEmails||[]).map(norm).includes(norm(email));
+  return (policyMode === "emailAllowlist") ? !inList : inList;
+}
+
+async function handleReportedEmail(tabId, email){
+  const policy = await getPolicy();
+  const block = await shouldBlockForEmail(email || policy.manualEmail, policy);
+  if (block) {
+    try { chrome.tabs.update(tabId, { url: chrome.runtime.getURL("blocked.html") }); } catch {}
+  }
+}
+
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg && msg.type === 'reportEmail' && sender.tab?.id) {
+    handleReportedEmail(sender.tab.id, msg.email).finally(() => { try { sendResponse(); } catch {} });
+    return true;
+  }
+  if (msg && msg.type === 'applyPolicy') {
+    // 수동 이메일로 강제 평가
+    (async () => {
+      const policy = await getPolicy();
+      const tabs = await chrome.tabs.query({ url: ["https://mail.google.com/*","https://drive.google.com/*"] });
+      for (const t of tabs) {
+        const block = await shouldBlockForEmail(policy.manualEmail, policy);
+        if (block) try { chrome.tabs.update(t.id, { url: chrome.runtime.getURL("blocked.html") }); } catch {}
+      }
+    })().finally(() => { try { sendResponse(); } catch {} });
+    return true;
+  }
+  try { sendResponse(); } catch {}
+  return false;
+});
+
+
+
+setInterval(applyPolicy, CHECK_INTERVAL_MS);
+

@@ -1,0 +1,5 @@
+body { font-family: system-ui, sans-serif; background: #f6f7fb; color: #222; }
+.wrap { max-width: 640px; margin: 10vh auto; background: #fff; padding: 28px; border-radius: 16px; box-shadow: 0 10px 30px rgba(0,0,0,.06); }
+h1 { margin-top: 0; font-size: 22px; }
+p { line-height: 1.6; }
+ol { margin-top: 12px; }

@@ -1,0 +1,58 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Zoom-Only Google Access — Options</title>
+    <style>
+      body { font-family: system-ui, sans-serif; margin: 20px; }
+      fieldset { border: 1px solid #ddd; border-radius: 12px; padding: 16px; }
+      legend { font-weight: 700; }
+      .row { margin: 8px 0; }
+      .status { margin-top: 12px; padding: 10px; border-radius: 10px; background: #f6f6f9; }
+      button { padding: 8px 14px; border-radius: 10px; border: 1px solid #ccc; background: #fff; cursor: pointer; }
+      input[type="text"] { padding: 8px 10px; border-radius: 8px; border: 1px solid #ccc; width: 320px; }
+      ul { list-style: disc; padding-left: 24px; }
+      .pill { display:inline-block; border:1px solid #ddd; border-radius:999px; padding:4px 10px; margin:4px; }
+      .pill button { margin-left: 6px; }
+      .muted { color:#666; }
+    </style>
+  </head>
+  <body>
+    <h1>Zoom-Only Google Access</h1>
+
+    <fieldset>
+      <legend>모드</legend>
+      <div class="row"><label><input type="radio" name="policy" value="emailAllowlist"/> 허용 이메일(화이트리스트)와 일치할 때만 허용</label></div>
+      <div class="row"><label><input type="radio" name="policy" value="emailBlocklist"/> 블랙리스트 이메일일 때만 차단 (그 외는 허용)</label></div>
+      <div class="row"><label><input type="radio" name="policy" value="alwaysBlock"/> 항상 차단</label></div>
+      <div class="row"><label><input type="radio" name="policy" value="alwaysAllow"/> 항상 허용</label></div>
+    </fieldset>
+
+    <fieldset>
+      <legend><span id="listTitle">허용 이메일 목록</span></legend>
+      <div class="row">
+        <input id="email" type="text" placeholder="example@gmail.com" />
+        <button id="add">추가</button>
+      </div>
+      <div class="row"><div id="list"></div></div>
+      <div class="row status" id="status"></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>현재 감지된 구글 기본 계정</legend>
+      <div class="row" id="detected">감지 중…</div>
+      <div class="row"><button id="rerun">다시 감지</button></div>
+      <p class="muted">감지가 계속 실패한다면, 아래에 <b>수동 이메일</b>을 입력해 임시로 사용하세요.</p>
+      <div class="row">
+        <input id="manual" type="text" placeholder="수동 이메일 (감지 실패시 사용)" />
+        <button id="saveManual">수동 이메일 저장</button>
+      </div>
+    </fieldset>
+
+    <p style="margin-top:16px; color:#555">
+      이 설정은 <b>현재 Chrome 프로필</b>에 저장됩니다. 허용/차단 판단은 <b>현재 브라우저의 기본 구글 계정</b>에 기반합니다.
+    </p>
+
+    <script src="options.js"></script>
+  </body>
+</html>
